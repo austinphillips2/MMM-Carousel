@@ -62,6 +62,13 @@ Module.register("MMM-Carousel", {
     slides: [[]],
     showPageIndicators: true,
     showPageControls: true,
+    // When true, next/previous controls are rendered on every page and
+    // wrap from the last slide back to the first (and vice versa).
+    wrapAroundPageControls: false,
+    // When true, any pointerdown (touch or click) on the page restarts
+    // the auto-transition timer, giving users the full transitionInterval
+    // before the carousel advances.
+    resetTimerOnTouch: false,
     // Individual slide timings configuration
     timings: {},
     enableKeyboardControl: false,
@@ -325,7 +332,33 @@ Module.register("MMM-Carousel", {
     // Setup native keyboard handler after manualTransition is defined
     this.setupNativeKeyboardHandler();
 
+    // Any touch/click anywhere on the page extends the time before the
+    // next auto-transition (e.g. ticking a chore checkbox).
+    this.setupTouchHandler();
+
     this.registerApiActions();
+  },
+
+  /**
+   * Reset the auto-transition timer on any pointer activity (touch or click),
+   * so interacting with on-screen modules (e.g. chore checkboxes) gives the
+   * user the full transitionInterval before the next page change.
+   */
+  setupTouchHandler () {
+    if (!this.config.resetTimerOnTouch) {
+      return;
+    }
+    if (this.touchHandler) {
+      return;
+    }
+    // positional mode uses setInterval; restartTimer is a no-op there.
+    if (this.config.mode === "positional") {
+      return;
+    }
+    this.touchHandler = () => {
+      this.restartTimer();
+    };
+    document.addEventListener("pointerdown", this.touchHandler, {passive: true});
   },
 
   notificationReceived (notification, payload, sender) {
@@ -659,14 +692,20 @@ Module.register("MMM-Carousel", {
       prevButton: null
     };
 
-    // Next button available if not on last slide
-    if (currentIndex < maxIndex - 1) {
-      ids.nextButton = `sliderNextBtn_${currentIndex + 1}`;
-    }
-
-    // Previous button available if not on first slide
-    if (currentIndex > 0) {
-      ids.prevButton = `sliderPrevBtn_${currentIndex - 1}`;
+    if (this.config.wrapAroundPageControls && maxIndex > 0) {
+      // Wrap-around: both buttons always available; on the first/last slide
+      // they target the opposite end of the carousel.
+      ids.nextButton = `sliderNextBtn_${(currentIndex + 1) % maxIndex}`;
+      ids.prevButton = `sliderPrevBtn_${(currentIndex - 1 + maxIndex) % maxIndex}`;
+    } else {
+      // Next button available if not on last slide
+      if (currentIndex < maxIndex - 1) {
+        ids.nextButton = `sliderNextBtn_${currentIndex + 1}`;
+      }
+      // Previous button available if not on first slide
+      if (currentIndex > 0) {
+        ids.prevButton = `sliderPrevBtn_${currentIndex - 1}`;
+      }
     }
 
     return ids;
@@ -1006,9 +1045,14 @@ Module.register("MMM-Carousel", {
     const previousWrapper = document.createElement("div");
     previousWrapper.className = "previous control";
 
+    // With wrapAroundPageControls, a next + prev label is built for every
+    // slide so the first and last pages also have both controls.
+    // sliderNextBtn_X / sliderPrevBtn_X both target slider_X;
+    // updateSlideIndicators picks the right pair per page.
+    const {wrapAroundPageControls} = this.config;
     for (let slideIndex = 0; slideIndex < slideCount; slideIndex += 1) {
-      const isNotFirstSlide = slideIndex > 0;
-      if (isNotFirstSlide) {
+      const hasNextBtn = wrapAroundPageControls || slideIndex > 0;
+      if (hasNextBtn) {
         const nCtrlLabelWrapper = document.createElement("label");
         nCtrlLabelWrapper.setAttribute("for", `slider_${slideIndex}`);
         nCtrlLabelWrapper.id = `sliderNextBtn_${slideIndex}`;
@@ -1018,8 +1062,8 @@ Module.register("MMM-Carousel", {
         nextWrapper.appendChild(nCtrlLabelWrapper);
       }
 
-      const isNotLastSlide = slideIndex < slideCount - 1;
-      if (isNotLastSlide) {
+      const hasPrevBtn = wrapAroundPageControls || slideIndex < slideCount - 1;
+      if (hasPrevBtn) {
         const pCtrlLabelWrapper = document.createElement("label");
         pCtrlLabelWrapper.setAttribute("for", `slider_${slideIndex}`);
         pCtrlLabelWrapper.id = `sliderPrevBtn_${slideIndex}`;
